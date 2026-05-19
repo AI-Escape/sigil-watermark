@@ -31,6 +31,7 @@ plugins:
 nav:
   - Home: index.md
   - Getting Started: getting-started.md
+  - Release Policy: release-policy.md
   - Technical Design: technical-design.md
   - API Reference:
       - Overview: api/index.md

@@ -5,13 +5,17 @@ on:
     types: [published]
 
 permissions:
+  contents: read
   id-token: write
 
 jobs:
   build:
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
       - uses: astral-sh/setup-uv@v5
         with:
           cache-dependency-glob: "pyproject.toml"
@@ -22,14 +26,44 @@ jobs:
           path: dist/
 
   publish:
+    if: startsWith(github.event.release.tag_name, 'v')
     needs: build
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: write
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Record package publish evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          source_sha="$(git rev-parse HEAD)"
+          current_notes="$(mktemp)"
+          updated_notes="$(mktemp)"
+
+          gh release view "$TAG_NAME" --json body --jq '.body // ""' > "$current_notes"
+
+          sed '/<!-- sigil-watermark:pypi-publish-evidence:start -->/,/<!-- sigil-watermark:pypi-publish-evidence:end -->/d' "$current_notes" > "$updated_notes"
+
+          cat >> "$updated_notes" <<EOF
+
+          <!-- sigil-watermark:pypi-publish-evidence:start -->
+          ## Package publish evidence
+
+          - Source commit: ${source_sha}
+          - PyPI publish workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - PyPI publish run id: ${GITHUB_RUN_ID}
+          <!-- sigil-watermark:pypi-publish-evidence:end -->
+          EOF
+
+          gh release edit "$TAG_NAME" --notes-file "$updated_notes"
